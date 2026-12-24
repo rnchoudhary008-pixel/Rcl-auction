@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RCL (Rewasi Cricket League) — Live Auction Board</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans Devanagari -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '"Noto Sans Devanagari"', 'sans-serif'],
+          },
+          colors: {
+            slatebg: '#060b16',
+            panel: '#0f172a',
+            panel2: '#162036',
+            gold: '#f59e0b',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #060b16;
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(245, 158, 11, 0.10) 0%, transparent 35%),
+        radial-gradient(circle at 88% 12%, rgba(16, 185, 129, 0.08) 0%, transparent 35%),
+        radial-gradient(circle at 50% 95%, rgba(56, 189, 248, 0.06) 0%, transparent 40%);
+      color: #f8fafc;
+      min-height: 100vh;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #060b16; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 6px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334155; }
+
+    /* Broadcast stage glow */
+    .stage-card {
+      background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(22, 32, 54, 0.94));
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* SOLD Stamp Animation */
+    @keyframes soldPop {
+      0% { transform: scale(2.2) rotate(-14deg); opacity: 0; }
+      50% { transform: scale(0.95) rotate(-8deg); opacity: 1; }
+      100% { transform: scale(1) rotate(-10deg); opacity: 1; }
+    }
+    .sold-stamp {
+      animation: soldPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes fadeOverlay {
+      0% { opacity: 0; }
+      100% { opacity: 1; }
+    }
+    .overlay-fade {
+      animation: fadeOverlay 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-amber-500/30 selection:text-amber-200">
+
+  <!-- Toast Notification Container (Replaces alert/confirm) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 max-w-md ml-auto pointer-events-none"></div>
+
+  <!-- SOLD Celebratory Overlay -->
+  <div id="sold-overlay" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overlay-fade">
+    <div class="max-w-lg w-full bg-gradient-to-b from-slate-900 to-slate-950 border-2 border-amber-400/70 rounded-3xl p-8 text-center shadow-2xl relative overflow-hidden">
+      <div class="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.18),transparent_65%)] pointer-events-none"></div>
+      <div class="sold-stamp inline-block border-4 border-emerald-400 text-emerald-400 font-black text-4xl sm:text-5xl tracking-widest px-8 py-2 rounded-2xl mb-5 bg-emerald-500/10 shadow-lg">
+        SOLD!
+      </div>
+      <h2 id="sold-player-name" class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight"></h2>
+      <p id="sold-player-meta" class="text-sm text-slate-300 mt-1"></p>
+      <div class="mt-6 bg-slate-950/90 border border-amber-500/40 rounded-2xl p-4">
+        <p class="text-xs uppercase tracking-widest text-slate-400 font-semibold">Sold To (टीम)</p>
+        <p id="sold-team-name" class="text-2xl font-extrabold text-amber-400 mt-1"></p>
+        <p class="text-xs text-slate-400 mt-2">Final Bid: <span id="sold-bid-amount" class="text-xl font-black text-emerald-400 ml-1"></span></p>
+      </div>
+      <button onclick="closeSoldOverlay()" class="mt-6 px-8 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition-all shadow-lg">
+        Next Player (आगे बढ़ें) →
+      </button>
+    </div>
+  </div>
+
+  <!-- Top Broadcast Header -->
+  <header class="sticky top-0 z-40 bg-slatebg/95 backdrop-blur-md border-b border-slate-800/90 shadow-xl">
+    <div class="max-w-[1440px] mx-auto px-4 py-3">
+      <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
+            <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-lg sm:text-xl font-black tracking-tight text-white">RCL (Rewasi Cricket League)</h1>
+              <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Live Auction Board</span>
+            </div>
+            <p class="text-xs text-slate-400">रेवासी क्रिकेट लीग — IPL स्टाइल लाइव नीलामी और पर्स मैनेजर</p>
+          </div>
+        </div>
+
+        <!-- Quick Action Buttons -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openAddPlayerModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-sm transition-all flex items-center gap-1.5 shadow-md">
+            <span>+ Add Player</span>
+          </button>
+
+          <label class="cursor-pointer px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-semibold text-xs sm:text-sm transition-all flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            <span>Import CSV</span>
+            <input type="file" id="csv-import-input" accept=".csv" class="hidden" onchange="handleCSVImport(event)" />
+          </label>
+
+          <button onclick="openSettingsModal()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-semibold text-xs sm:text-sm transition-all flex items-center gap-1.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span>Settings</span>
+          </button>
+
+          <button onclick="exportSoldCSV()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm transition-all flex items-center gap-1.5 shadow-md">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            <span>Export CSV</span>
+          </button>
+
+          <button onclick="openResetModal()" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-semibold text-xs sm:text-sm transition-all">
+            Reset Demo
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-[1440px] mx-auto px-4 py-5 space-y-6">
+
+    <!-- Top Summary Bar -->
+    <section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div class="bg-panel border border-slate-800 rounded-2xl p-3.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Total Players</p>
+          <p id="summary-total" class="text-2xl font-black text-white mt-0.5">0</p>
+        </div>
+        <span class="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-amber-400 font-bold">#</span>
+      </div>
+      <div class="bg-panel border border-sky-500/25 rounded-2xl p-3.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] uppercase tracking-wider text-sky-400 font-semibold">Available</p>
+          <p id="summary-available" class="text-2xl font-black text-sky-300 mt-0.5">0</p>
+        </div>
+        <span class="w-9 h-9 rounded-xl bg-sky-500/15 flex items-center justify-center text-sky-400 font-bold">●</span>
+      </div>
+      <div class="bg-panel border border-emerald-500/25 rounded-2xl p-3.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">Sold (बिके)</p>
+          <p id="summary-sold" class="text-2xl font-black text-emerald-400 mt-0.5">0</p>
+        </div>
+        <span class="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center text-emerald-400 font-bold">✓</span>
+      </div>
+      <div class="bg-panel border border-rose-500/25 rounded-2xl p-3.5 flex items-center justify-between">
+        <div>
+          <p class="text-[11px] uppercase tracking-wider text-rose-400 font-semibold">Unsold</p>
+          <p id="summary-unsold" class="text-2xl font-black text-rose-400 mt-0.5">0</p>
+        </div>
+        <span class="w-9 h-9 rounded-xl bg-rose-500/15 flex items-center justify-center text-rose-400 font-bold">×</span>
+      </div>
+    </section>
+
+    <!-- Role-Based Pool Selector Bar (Above Main Auction Stage) -->
+    <section class="bg-panel border border-slate-800 rounded-2xl p-3 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+        <p class="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+          <span>Active Auction Pool (सक्रिय ऑक्शन पूल चुनें)</span>
+        </p>
+        <span id="active-pool-indicator" class="text-[11px] font-bold text-slate-400">Showing: All Pools</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2" id="stage-role-pool-tabs">
+        <button onclick="setRolePool('ALL')" id="role-pool-btn-ALL" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all bg-amber-500 text-slate-950 shadow-md flex items-center gap-1.5">
+          <span>All Pools (सभी)</span>
+          <span id="role-count-ALL" class="px-1.5 py-0.5 rounded-md bg-slate-950/20 text-[11px] font-mono">0</span>
+        </button>
+        <button onclick="setRolePool('Batsman')" id="role-pool-btn-Batsman" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all bg-slate-800 text-sky-300 border border-sky-500/30 hover:bg-slate-700 flex items-center gap-1.5">
+          <span>Batsman Pool (बल्लेबाज़)</span>
+          <span id="role-count-Batsman" class="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-200 text-[11px] font-mono">0</span>
+        </button>
+        <button onclick="setRolePool('Bowler')" id="role-pool-btn-Bowler" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all bg-slate-800 text-rose-300 border border-rose-500/30 hover:bg-slate-700 flex items-center gap-1.5">
+          <span>Bowler Pool (गेंदबाज़)</span>
+          <span id="role-count-Bowler" class="px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[11px] font-mono">0</span>
+        </button>
+        <button onclick="setRolePool('All-rounder')" id="role-pool-btn-All-rounder" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all bg-slate-800 text-amber-300 border border-amber-500/30 hover:bg-slate-700 flex items-center gap-1.5">
+          <span>All-rounder Pool (ऑलराउंडर)</span>
+          <span id="role-count-All-rounder" class="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-200 text-[11px] font-mono">0</span>
+        </button>
+        <button onclick="setRolePool('Wicketkeeper')" id="role-pool-btn-Wicketkeeper" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all bg-slate-800 text-purple-300 border border-purple-500/30 hover:bg-slate-700 flex items-center gap-1.5">
+          <span>Wicketkeeper Pool (विकेटकीपर)</span>
+          <span id="role-count-Wicketkeeper" class="px-1.5 py-0.5 rounded-md bg-purple-500/20 text-purple-200 text-[11px] font-mono">0</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Center Main Stage (Projector View) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+
+      <!-- Left: Current Player Spotlight Card -->
+      <div class="lg:col-span-7 stage-card border border-slate-700/80 rounded-3xl p-5 sm:p-7 flex flex-col justify-between relative overflow-hidden">
+        <!-- Top Navigation Strip -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-800/90">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+              On The Block
+            </span>
+            <span id="stage-player-status" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Available</span>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button onclick="prevPlayer()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700">← Prev</button>
+            <button onclick="nextPlayer()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700">Next →</button>
+            <button onclick="randomPlayer()" class="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 text-xs font-bold text-sky-300 border border-sky-500/40">🎲 Random</button>
+          </div>
+        </div>
+
+        <!-- Search/Jump to Player -->
+        <div class="mt-4">
+          <select id="player-jump-select" onchange="jumpToPlayer(this.value)" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500">
+            <option value="">खिलाड़ी चुनें या खोजें (Jump to Available/Unsold Player)...</option>
+          </select>
+        </div>
+
+        <!-- Empty Pool Banner (shown when selected role pool has 0 available players) -->
+        <div id="stage-empty-pool-banner" class="hidden my-6 bg-slate-950/80 border border-amber-500/40 rounded-2xl p-6 text-center">
+          <p class="text-2xl font-black text-amber-400">Pool Finished! (यह पूल समाप्त)</p>
+          <p id="stage-empty-pool-text" class="text-sm text-slate-300 mt-1">इस रोल पूल में अब कोई Available खिलाड़ी नहीं बचा है।</p>
+          <div class="flex flex-wrap justify-center gap-2 mt-4">
+            <button onclick="setRolePool('ALL')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs sm:text-sm transition-all">Switch to All Pools</button>
+            <button onclick="switchPoolTab('unsold'); document.getElementById('pool-table-body').scrollIntoView({behavior:'smooth'});" class="px-4 py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/40 text-rose-200 font-bold text-xs sm:text-sm transition-all">Open Unsold Pool</button>
+          </div>
+        </div>
+
+        <!-- Player Profile Spotlight -->
+        <div id="stage-player-body" class="my-6 flex flex-col sm:flex-row items-center sm:items-start gap-5">
+          <div id="stage-avatar" class="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-gradient-to-br from-amber-400/25 via-slate-800 to-slate-900 border-2 border-amber-500/50 flex items-center justify-center text-4xl sm:text-5xl font-black text-amber-400 shadow-xl shrink-0">
+            V
+          </div>
+          <div class="text-center sm:text-left flex-1 min-w-0">
+            <h2 id="stage-name" class="text-3xl sm:text-5xl font-black tracking-tight text-white leading-tight break-words">
+              Vikram Singh
+            </h2>
+            <p id="stage-village" class="text-base sm:text-lg text-slate-300 font-semibold mt-1 flex items-center justify-center sm:justify-start gap-1.5">
+              📍 Rewasi
+            </p>
+            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-3">
+              <span id="stage-role" class="px-3 py-1 rounded-xl text-xs sm:text-sm font-bold border bg-amber-500/15 text-amber-300 border-amber-500/30">All-rounder</span>
+              <span id="stage-batting" class="px-3 py-1 rounded-xl text-xs sm:text-sm font-bold border bg-sky-500/15 text-sky-300 border-sky-500/30">🏏 Opener (1-2)</span>
+              <span id="stage-phone" class="px-3 py-1 rounded-xl text-xs font-mono font-semibold bg-slate-900 text-slate-400 border border-slate-700">9812345601</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Huge Current Bid Display -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-950/85 border border-slate-800 rounded-2xl p-4 sm:p-5">
+          <div class="sm:col-span-3 flex flex-col justify-center border-b sm:border-b-0 sm:border-r border-slate-800 pb-3 sm:pb-0 sm:pr-4">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Base Price</span>
+            <span id="stage-base-price" class="text-2xl font-black text-slate-200 mt-0.5">200</span>
+          </div>
+          <div class="sm:col-span-5 flex flex-col justify-center border-b sm:border-b-0 sm:border-r border-slate-800 pb-3 sm:pb-0 sm:px-4">
+            <span class="text-[11px] uppercase tracking-wider text-amber-400 font-bold">Current Bid (वर्तमान बोली)</span>
+            <span id="stage-current-bid" class="text-4xl sm:text-5xl font-black text-amber-400 tracking-tight leading-none mt-1">200</span>
+          </div>
+          <div class="sm:col-span-4 flex flex-col justify-center sm:pl-4">
+            <span class="text-[11px] uppercase tracking-wider text-emerald-400 font-bold">Leading Team</span>
+            <span id="stage-leading-team" class="text-lg sm:text-xl font-extrabold text-white mt-1 truncate">No Team Selected</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Live Bid Controls & Team Claim Buttons -->
+      <div class="lg:col-span-5 bg-panel border border-slate-800 rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-5 shadow-xl">
+        <div>
+          <h3 class="text-sm font-extrabold uppercase tracking-wider text-slate-300 mb-3 flex items-center justify-between">
+            <span>Live Bid Controls</span>
+            <button onclick="resetCurrentBid()" class="text-[11px] font-bold text-slate-400 hover:text-amber-400 underline">Reset Bid</button>
+          </h3>
+
+          <!-- Increment Buttons -->
+          <div class="grid grid-cols-4 gap-2 mb-3">
+            <button onclick="incrementBid(100)" class="py-3 rounded-xl bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-amber-400 font-black text-sm border border-slate-700 transition-all active:scale-95">+100</button>
+            <button onclick="incrementBid(200)" class="py-3 rounded-xl bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-amber-400 font-black text-sm border border-slate-700 transition-all active:scale-95">+200</button>
+            <button onclick="incrementBid(500)" class="py-3 rounded-xl bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-amber-400 font-black text-sm border border-slate-700 transition-all active:scale-95">+500</button>
+            <button onclick="incrementBid(1000)" class="py-3 rounded-xl bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-amber-400 font-black text-sm border border-slate-700 transition-all active:scale-95">+1000</button>
+          </div>
+
+          <!-- Custom Bid Input -->
+          <div class="flex gap-2 mb-5">
+            <input type="number" id="custom-bid-input" placeholder="Custom bid amount..." min="0" step="50"
+              class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white font-bold focus:outline-none focus:border-amber-500" />
+            <button onclick="setCustomBid()" class="px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs sm:text-sm transition-all">Set Bid</button>
+          </div>
+
+          <!-- 8 Team Claim Buttons -->
+          <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Click Team to Claim Current Bid:</p>
+          <div id="team-claim-grid" class="grid grid-cols-2 gap-2">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Primary Action Buttons -->
+        <div class="space-y-2.5 pt-3 border-t border-slate-800">
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="sellCurrentPlayer()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black text-base tracking-wide shadow-lg shadow-emerald-500/20 transition-all active:scale-95">
+              ✓ SOLD
+            </button>
+            <button onclick="markUnsold()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white font-black text-base tracking-wide shadow-lg shadow-rose-500/20 transition-all active:scale-95">
+              × UNSOLD
+            </button>
+          </div>
+          <button onclick="undoLastSale()" id="undo-btn" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 015 5v2M3 10l4-4M3 10l4 4"/></svg>
+            Undo Last Sale (पिछली बिक्री वापस लें)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8-Team Live Purse & Squad Tracker Grid -->
+    <section>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-extrabold text-white flex items-center gap-2">
+          <span>8-Team Live Purse Tracker</span>
+          <span class="text-xs font-medium text-slate-400">(टीम पर क्लिक करके खरीदे गए खिलाड़ी देखें)</span>
+        </h2>
+      </div>
+      <div id="teams-tracker-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <!-- Populated by JS -->
+      </div>
+    </section>
+
+    <!-- Pools & Sold Log Tabs -->
+    <section class="bg-panel border border-slate-800 rounded-3xl overflow-hidden shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-slate-800 bg-slate-950/50">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="switchPoolTab('available')" id="pool-tab-available" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-500 text-slate-950 transition-all">Available Pool (<span id="tab-count-available">0</span>)</button>
+          <button onclick="switchPoolTab('unsold')" id="pool-tab-unsold" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:text-white transition-all">Unsold Pool (<span id="tab-count-unsold">0</span>)</button>
+          <button onclick="switchPoolTab('sold')" id="pool-tab-sold" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:text-white transition-all">Sold Log (<span id="tab-count-sold">0</span>)</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <select id="pool-role-filter" onchange="renderPoolTable()" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-500">
+            <option value="ACTIVE">Sync with Active Pool</option>
+            <option value="ALL">All Roles (सभी)</option>
+            <option value="Batsman">Batsman (बल्लेबाज़)</option>
+            <option value="Bowler">Bowler (गेंदबाज़)</option>
+            <option value="All-rounder">All-rounder (ऑलराउंडर)</option>
+            <option value="Wicketkeeper">Wicketkeeper (विकेटकीपर)</option>
+          </select>
+          <input type="text" id="pool-search-input" oninput="renderPoolTable()" placeholder="Search name, village, role..."
+            class="flex-1 sm:w-60 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-slate-950/70 text-slate-400 text-[11px] uppercase tracking-wider border-b border-slate-800">
+            <tr>
+              <th class="px-4 py-3 font-bold">Player</th>
+              <th class="px-4 py-3 font-bold">Village</th>
+              <th class="px-4 py-3 font-bold">Role & Batting Order</th>
+              <th class="px-4 py-3 font-bold">Base / Sold Price</th>
+              <th class="px-4 py-3 font-bold">Team / Status</th>
+              <th class="px-4 py-3 font-bold text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="pool-table-body" class="divide-y divide-slate-800/70 text-sm">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+      <div id="pool-empty-state" class="hidden py-10 text-center text-slate-400 text-sm">कोई खिलाड़ी नहीं मिला।</div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Add Player Modal -->
+  <div id="modal-add-player" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-panel border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-extrabold text-white">+ Add New Player</h3>
+        <button onclick="closeModal('modal-add-player')" class="text-slate-400 hover:text-white text-xl font-bold leading-none">&times;</button>
+      </div>
+      <form onsubmit="submitAddPlayer(event)" class="space-y-3">
+        <div>
+          <label class="text-xs font-bold text-slate-300 block mb-1">Player Name *</label>
+          <input id="add-name" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none" placeholder="e.g. Kuldeep Yadav" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-bold text-slate-300 block mb-1">Village *</label>
+            <input id="add-village" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none" placeholder="e.g. Rewasi" />
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-300 block mb-1">Phone</label>
+            <input id="add-phone" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:border-amber-500 focus:outline-none" placeholder="98XXXXXXXX" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-bold text-slate-300 block mb-1">Role *</label>
+            <select id="add-role" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none">
+              <option value="Batsman">Batsman</option>
+              <option value="Bowler">Bowler</option>
+              <option value="All-rounder">All-rounder</option>
+              <option value="Wicketkeeper">Wicketkeeper</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-300 block mb-1">Batting Order *</label>
+            <select id="add-batting" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:border-amber-500 focus:outline-none">
+              <option value="Opener (1-2)">Opener (1-2)</option>
+              <option value="Top Order (3-4)">Top Order (3-4)</option>
+              <option value="Middle Order (5-6)">Middle Order (5-6)</option>
+              <option value="Lower Order (7+)">Lower Order (7+)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-300 block mb-1">Base Price (Points) *</label>
+          <input id="add-base" type="number" required min="50" step="50" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-amber-400 font-bold focus:border-amber-500 focus:outline-none" value="200" />
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeModal('modal-add-player')" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm">Add to Pool</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-panel border border-slate-700 rounded-2xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-extrabold text-white">Tournament Settings</h3>
+        <button onclick="closeModal('modal-settings')" class="text-slate-400 hover:text-white text-xl font-bold leading-none">&times;</button>
+      </div>
+      <form onsubmit="saveSettings(event)" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="text-xs font-bold text-slate-300 block mb-1">Starting Purse</label>
+            <input id="set-purse" type="number" required min="500" step="100" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-amber-400 font-bold" />
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-300 block mb-1">Max Squad Size</label>
+            <input id="set-squad" type="number" required min="5" max="25" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-bold" />
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-300 block mb-1">Default Base Price</label>
+            <input id="set-base" type="number" required min="50" step="50" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-bold" />
+          </div>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-300 block mb-2">Edit 8 Team Names:</label>
+          <div id="settings-team-inputs" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeModal('modal-settings')" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Team Squad Modal -->
+  <div id="modal-team-squad" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-panel border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div>
+          <h3 id="squad-modal-title" class="text-xl font-extrabold text-amber-400"></h3>
+          <p id="squad-modal-meta" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <button onclick="closeModal('modal-team-squad')" class="text-slate-400 hover:text-white text-2xl font-bold leading-none">&times;</button>
+      </div>
+      <div class="overflow-y-auto mt-4 flex-1">
+        <table class="w-full text-left border-collapse">
+          <thead class="text-[11px] uppercase text-slate-400 bg-slate-950/60 border-b border-slate-800">
+            <tr>
+              <th class="px-3 py-2">Player</th>
+              <th class="px-3 py-2">Role</th>
+              <th class="px-3 py-2">Batting Order</th>
+              <th class="px-3 py-2">Phone</th>
+              <th class="px-3 py-2 text-right">Sold For</th>
+            </tr>
+          </thead>
+          <tbody id="squad-modal-body" class="divide-y divide-slate-800/70 text-sm"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal (No confirm()) -->
+  <div id="modal-reset" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-panel border border-rose-500/40 rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center">
+      <h3 class="text-lg font-extrabold text-white">Reset Demo Data?</h3>
+      <p class="text-xs text-slate-400 mt-2">सभी टीमों का पर्स, खरीदे गए खिलाड़ी और हिस्ट्री हटकर डिफ़ॉल्ट डेमो डेटा आ जाएगा।</p>
+      <div class="flex gap-2 mt-5">
+        <button onclick="closeModal('modal-reset')" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm">Cancel</button>
+        <button onclick="confirmResetDemo()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm">Yes, Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== STORAGE & DEFAULT DATA ====================
+    const STORAGE_KEY = 'rcl_live_auction_state_v1';
+
+    const DEFAULT_SETTINGS = {
+      startingPurse: 4000,
+      maxSquad: 12,
+      defaultBasePrice: 200
+    };
+
+    const DEFAULT_TEAMS = [
+      { id: 'T1', name: 'Rewasi Royals', color: '#f59e0b' },
+      { id: 'T2', name: 'Hisar Strikers', color: '#38bdf8' },
+      { id: 'T3', name: 'Haryana Warriors', color: '#10b981' },
+      { id: 'T4', name: 'Bhiwani Bulls', color: '#f43f5e' },
+      { id: 'T5', name: 'Sirsa Challengers', color: '#a855f7' },
+      { id: 'T6', name: 'Rohtak Titans', color: '#fb923c' },
+      { id: 'T7', name: 'Barwala Kings', color: '#2dd4bf' },
+      { id: 'T8', name: 'Raipur Panthers', color: '#facc15' }
+    ];
+
+    const DEFAULT_PLAYERS = [
+      // Batsman Pool (3)
+      { id: 'P1', name: 'Sandeep Saini', village: 'Hisar', role: 'Batsman', battingOrder: 'Top Order (3-4)', basePrice: 200, phone: '9812345601', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P2', name: 'Deepak Verma', village: 'Barwala', role: 'Batsman', battingOrder: 'Opener (1-2)', basePrice: 200, phone: '9812345602', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P3', name: 'Neeraj Dahiya', village: 'Hisar', role: 'Batsman', battingOrder: 'Top Order (3-4)', basePrice: 200, phone: '9812345603', status: 'available', soldTo: null, soldPrice: 0 },
+      // Bowler Pool (3)
+      { id: 'P4', name: 'Ajay Kumar', village: 'Rewasi', role: 'Bowler', battingOrder: 'Lower Order (7+)', basePrice: 200, phone: '9812345604', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P5', name: 'Mandeep Sheoran', village: 'Bhiwani', role: 'Bowler', battingOrder: 'Lower Order (7+)', basePrice: 200, phone: '9812345605', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P6', name: 'Ankit Sharma', village: 'Rewasi', role: 'Bowler', battingOrder: 'Lower Order (7+)', basePrice: 200, phone: '9812345606', status: 'available', soldTo: null, soldPrice: 0 },
+      // All-rounder Pool (3)
+      { id: 'P7', name: 'Vikram Singh', village: 'Rewasi', role: 'All-rounder', battingOrder: 'Opener (1-2)', basePrice: 200, phone: '9812345607', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P8', name: 'Amit Jat', village: 'Rewasi', role: 'All-rounder', battingOrder: 'Top Order (3-4)', basePrice: 200, phone: '9812345608', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P9', name: 'Parveen Malik', village: 'Raipur', role: 'All-rounder', battingOrder: 'Middle Order (5-6)', basePrice: 200, phone: '9812345609', status: 'available', soldTo: null, soldPrice: 0 },
+      // Wicketkeeper Pool (3)
+      { id: 'P10', name: 'Rohit Hooda', village: 'Rohtak', role: 'Wicketkeeper', battingOrder: 'Middle Order (5-6)', basePrice: 200, phone: '9812345610', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P11', name: 'Ravinder Yadav', village: 'Sirsa', role: 'Wicketkeeper', battingOrder: 'Opener (1-2)', basePrice: 200, phone: '9812345611', status: 'available', soldTo: null, soldPrice: 0 },
+      { id: 'P12', name: 'Sonu Panchal', village: 'Barwala', role: 'Wicketkeeper', battingOrder: 'Middle Order (5-6)', basePrice: 200, phone: '9812345612', status: 'available', soldTo: null, soldPrice: 0 }
+    ];
+
+    let state = {
+      settings: { ...DEFAULT_SETTINGS },
+      teams: JSON.parse(JSON.stringify(DEFAULT_TEAMS)),
+      players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
+      history: [],
+      currentPlayerId: 'P1',
+      currentBid: 200,
+      selectedTeamId: null,
+      activePoolTab: 'available',
+      activeRolePool: 'ALL'
+    };
+
+    // ==================== PERSISTENCE ====================
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.teams) && Array.isArray(parsed.players)) {
+            state = { ...state, ...parsed };
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load state:', e);
+      }
+      if (!getPlayerById(state.currentPlayerId) && state.players.length) {
+        state.currentPlayerId = state.players[0].id;
+        state.currentBid = state.players[0].basePrice || state.settings.defaultBasePrice;
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.error('Failed to save state:', e);
+      }
+    }
+
+    // ==================== HELPERS ====================
+    function getPlayerById(id) {
+      return state.players.find(p => p.id === id) || null;
+    }
+
+    function getTeamById(id) {
+      return state.teams.find(t => t.id === id) || null;
+    }
+
+    function getTeamStats(teamId) {
+      const bought = state.players.filter(p => p.status === 'sold' && p.soldTo === teamId);
+      const spent = bought.reduce((sum, p) => sum + (Number(p.soldPrice) || 0), 0);
+      const remaining = Math.max(0, state.settings.startingPurse - spent);
+      const slotsLeft = Math.max(0, state.settings.maxSquad - bought.length);
+      // Max bid allows leaving basePrice for remaining slots (except current slot)
+      const reserveNeeded = Math.max(0, (slotsLeft - 1) * state.settings.defaultBasePrice);
+      const maxBid = slotsLeft === 0 ? 0 : Math.max(0, remaining - reserveNeeded);
+      return { bought, spent, remaining, count: bought.length, slotsLeft, maxBid };
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = {
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+        error: 'bg-rose-950/95 border-rose-500/60 text-rose-200',
+        info: 'bg-slate-900/95 border-amber-500/50 text-amber-200'
+      };
+      el.className = `pointer-events-auto border rounded-xl px-4 py-3 text-xs sm:text-sm font-bold shadow-2xl transition-all duration-300 ${styles[type] || styles.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(8px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function roleBadgeClass(role) {
+      switch (role) {
+        case 'Batsman': return 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+        case 'Bowler': return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+        case 'All-rounder': return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+        case 'Wicketkeeper': return 'bg-purple-500/15 text-purple-300 border-purple-500/30';
+        default: return 'bg-slate-800 text-slate-300 border-slate-700';
+      }
+    }
+
+    // ==================== RENDER FUNCTIONS ====================
+    function renderAll() {
+      renderSummary();
+      renderRolePoolTabs();
+      renderStage();
+      renderTeamClaimButtons();
+      renderTeamsTracker();
+      renderPoolTable();
+      renderJumpDropdown();
+      saveState();
+    }
+
+    function renderRolePoolTabs() {
+      const roles = ['ALL', 'Batsman', 'Bowler', 'All-rounder', 'Wicketkeeper'];
+      const avail = state.players.filter(p => p.status === 'available');
+      roles.forEach(r => {
+        const count = r === 'ALL' ? avail.length : avail.filter(p => p.role === r).length;
+        const countEl = document.getElementById(`role-count-${r}`);
+        if (countEl) countEl.textContent = count;
+
+        const btn = document.getElementById(`role-pool-btn-${r}`);
+        if (!btn) return;
+        const isActive = state.activeRolePool === r;
+        if (isActive) {
+          btn.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all bg-amber-500 text-slate-950 shadow-md flex items-center gap-1.5 ring-2 ring-amber-400/50';
+          if (countEl) countEl.className = 'px-1.5 py-0.5 rounded-md bg-slate-950/20 text-slate-950 text-[11px] font-mono font-bold';
+        } else {
+          const colorMap = {
+            'ALL': 'bg-slate-800 text-slate-200 border border-slate-700',
+            'Batsman': 'bg-slate-800 text-sky-300 border border-sky-500/30',
+            'Bowler': 'bg-slate-800 text-rose-300 border border-rose-500/30',
+            'All-rounder': 'bg-slate-800 text-amber-300 border border-amber-500/30',
+            'Wicketkeeper': 'bg-slate-800 text-purple-300 border border-purple-500/30'
+          };
+          btn.className = `px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all hover:bg-slate-700 flex items-center gap-1.5 ${colorMap[r]}`;
+          if (countEl) countEl.className = 'px-1.5 py-0.5 rounded-md bg-slate-950/50 text-slate-200 text-[11px] font-mono';
+        }
+      });
+
+      const labelMap = {
+        'ALL': 'All Pools (सभी)',
+        'Batsman': 'Batsman Pool (बल्लेबाज़)',
+        'Bowler': 'Bowler Pool (गेंदबाज़)',
+        'All-rounder': 'All-rounder Pool (ऑलराउंडर)',
+        'Wicketkeeper': 'Wicketkeeper Pool (विकेटकीपर)'
+      };
+      const ind = document.getElementById('active-pool-indicator');
+      if (ind) ind.textContent = `Showing: ${labelMap[state.activeRolePool] || 'All Pools'}`;
+    }
+
+    function setRolePool(role) {
+      state.activeRolePool = role;
+      const poolAvail = getFilteredAvailablePool();
+      if (poolAvail.length > 0) {
+        const cur = getPlayerById(state.currentPlayerId);
+        const matchesPool = cur && cur.status === 'available' && (role === 'ALL' || cur.role === role);
+        if (!matchesPool) {
+          state.currentPlayerId = poolAvail[0].id;
+          state.currentBid = poolAvail[0].basePrice || state.settings.defaultBasePrice;
+          state.selectedTeamId = null;
+        }
+      } else {
+        state.selectedTeamId = null;
+      }
+      renderAll();
+    }
+
+    function getFilteredAvailablePool() {
+      return state.players.filter(p =>
+        p.status === 'available' &&
+        (state.activeRolePool === 'ALL' || p.role === state.activeRolePool)
+      );
+    }
+
+    function renderSummary() {
+      const total = state.players.length;
+      const available = state.players.filter(p => p.status === 'available').length;
+      const sold = state.players.filter(p => p.status === 'sold').length;
+      const unsold = state.players.filter(p => p.status === 'unsold').length;
+
+      document.getElementById('summary-total').textContent = total;
+      document.getElementById('summary-available').textContent = available;
+      document.getElementById('summary-sold').textContent = sold;
+      document.getElementById('summary-unsold').textContent = unsold;
+
+      document.getElementById('tab-count-available').textContent = available;
+      document.getElementById('tab-count-unsold').textContent = unsold;
+      document.getElementById('tab-count-sold').textContent = sold;
+
+      const undoBtn = document.getElementById('undo-btn');
+      undoBtn.disabled = state.history.length === 0;
+      undoBtn.classList.toggle('opacity-40', state.history.length === 0);
+      undoBtn.classList.toggle('cursor-not-allowed', state.history.length === 0);
+    }
+
+    function renderJumpDropdown() {
+      const sel = document.getElementById('player-jump-select');
+      const pool = state.players.filter(p =>
+        (p.status === 'available' || p.status === 'unsold') &&
+        (state.activeRolePool === 'ALL' || p.role === state.activeRolePool)
+      );
+      sel.innerHTML = `<option value="">खिलाड़ी चुनें या खोजें (${state.activeRolePool === 'ALL' ? 'All Pools' : state.activeRolePool}: ${pool.length})...</option>` +
+        pool.map(p => `<option value="${esc(p.id)}" ${p.id === state.currentPlayerId ? 'selected' : ''}>${esc(p.name)} — ${esc(p.role)} (${esc(p.village)}) [${p.status.toUpperCase()}]</option>`).join('');
+    }
+
+    function renderStage() {
+      const player = getPlayerById(state.currentPlayerId);
+      const emptyBanner = document.getElementById('stage-empty-pool-banner');
+      const playerBody = document.getElementById('stage-player-body');
+      const poolAvail = getFilteredAvailablePool();
+      const showEmpty = state.activeRolePool !== 'ALL' && poolAvail.length === 0 && (!player || player.role !== state.activeRolePool || player.status !== 'sold');
+
+      if (showEmpty && (!player || player.role !== state.activeRolePool || player.status === 'sold' || player.status === 'unsold')) {
+        if (emptyBanner) emptyBanner.classList.remove('hidden');
+        if (playerBody) playerBody.classList.add('hidden');
+        document.getElementById('stage-empty-pool-text').textContent = `${state.activeRolePool} Pool में अब कोई Available खिलाड़ी नहीं बचा है। कृपया दूसरा पूल या Unsold Pool चुनें।`;
+      } else {
+        if (emptyBanner) emptyBanner.classList.add('hidden');
+        if (playerBody) playerBody.classList.remove('hidden');
+      }
+
+      if (!player) {
+        document.getElementById('stage-name').textContent = 'No Player Selected';
+        document.getElementById('stage-village').textContent = 'Add or Import Players';
+        document.getElementById('stage-role').textContent = '-';
+        document.getElementById('stage-batting').textContent = '-';
+        document.getElementById('stage-phone').textContent = '-';
+        document.getElementById('stage-base-price').textContent = '0';
+        document.getElementById('stage-current-bid').textContent = '0';
+        document.getElementById('stage-leading-team').textContent = 'No Team Selected';
+        document.getElementById('stage-avatar').textContent = '?';
+        return;
+      }
+
+      document.getElementById('stage-avatar').textContent = (player.name || '?').charAt(0).toUpperCase();
+      document.getElementById('stage-name').textContent = player.name;
+      document.getElementById('stage-village').textContent = `📍 ${player.village}`;
+      document.getElementById('stage-role').textContent = player.role;
+      document.getElementById('stage-role').className = `px-3 py-1 rounded-xl text-xs sm:text-sm font-bold border ${roleBadgeClass(player.role)}`;
+      document.getElementById('stage-batting').textContent = `🏏 ${player.battingOrder}`;
+      document.getElementById('stage-phone').textContent = player.phone || 'N/A';
+      document.getElementById('stage-base-price').textContent = player.basePrice;
+      document.getElementById('stage-current-bid').textContent = state.currentBid.toLocaleString('en-IN');
+
+      const statusEl = document.getElementById('stage-player-status');
+      statusEl.textContent = player.status.toUpperCase();
+      statusEl.className = player.status === 'sold'
+        ? 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+        : player.status === 'unsold'
+        ? 'text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/40'
+        : 'text-xs font-bold px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40';
+
+      const leadingTeam = getTeamById(state.selectedTeamId);
+      const teamEl = document.getElementById('stage-leading-team');
+      if (leadingTeam) {
+        teamEl.textContent = leadingTeam.name;
+        teamEl.style.color = leadingTeam.color;
+      } else {
+        teamEl.textContent = 'No Team Selected';
+        teamEl.style.color = '#94a3b8';
+      }
+    }
+
+    function renderTeamClaimButtons() {
+      const grid = document.getElementById('team-claim-grid');
+      grid.innerHTML = state.teams.map(team => {
+        const stats = getTeamStats(team.id);
+        const isSelected = state.selectedTeamId === team.id;
+        const disabled = stats.slotsLeft === 0 || stats.remaining < state.currentBid;
+        return `
+          <button onclick="selectTeamBid('${team.id}')"
+            class="text-left px-3 py-2.5 rounded-xl border transition-all active:scale-95 ${
+              isSelected
+                ? 'bg-amber-500/20 border-amber-400 ring-2 ring-amber-400/40'
+                : 'bg-slate-950/90 border-slate-800 hover:border-slate-600'
+            } ${disabled ? 'opacity-50' : ''}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-extrabold text-white truncate">${esc(team.name)}</span>
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${team.color}"></span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] mt-1">
+              <span class="font-mono font-bold text-emerald-400">${stats.remaining}</span>
+              <span class="text-slate-400">${stats.count}/${state.settings.maxSquad}</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderTeamsTracker() {
+      const grid = document.getElementById('teams-tracker-grid');
+      grid.innerHTML = state.teams.map(team => {
+        const stats = getTeamStats(team.id);
+        const pct = Math.min(100, Math.round((stats.remaining / state.settings.startingPurse) * 100));
+        return `
+          <button onclick="openTeamSquadModal('${team.id}')"
+            class="text-left bg-panel hover:bg-panel2 border border-slate-800 hover:border-amber-500/50 rounded-2xl p-4 transition-all shadow-lg group">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-3 h-3 rounded-full shrink-0" style="background:${team.color}"></span>
+                <h3 class="font-extrabold text-sm text-white truncate group-hover:text-amber-300 transition-colors">${esc(team.name)}</h3>
+              </div>
+              <span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300">${stats.count}/${state.settings.maxSquad}</span>
+            </div>
+            <div class="flex items-baseline justify-between mt-3">
+              <span class="text-[11px] uppercase text-slate-400 font-semibold">Remaining Purse</span>
+              <span class="text-lg font-black text-emerald-400 font-mono">${stats.remaining.toLocaleString('en-IN')}</span>
+            </div>
+            <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden mt-1.5 border border-slate-800">
+              <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${team.color}"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 mt-2">
+              <span>Max Bid: <strong class="text-amber-300 font-mono">${stats.maxBid}</strong></span>
+              <span>Spent: <strong class="text-slate-200 font-mono">${stats.spent}</strong></span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function switchPoolTab(tab) {
+      state.activePoolTab = tab;
+      ['available', 'unsold', 'sold'].forEach(t => {
+        const btn = document.getElementById(`pool-tab-${t}`);
+        if (t === tab) {
+          btn.className = 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-amber-500 text-slate-950 transition-all';
+        } else {
+          btn.className = 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:text-white transition-all';
+        }
+      });
+      renderPoolTable();
+    }
+
+    function renderPoolTable() {
+      const tbody = document.getElementById('pool-table-body');
+      const empty = document.getElementById('pool-empty-state');
+      const q = (document.getElementById('pool-search-input').value || '').trim().toLowerCase();
+      const roleFilterEl = document.getElementById('pool-role-filter');
+      const roleFilter = roleFilterEl ? roleFilterEl.value : 'ACTIVE';
+      const effectiveRole = roleFilter === 'ACTIVE' ? state.activeRolePool : roleFilter;
+
+      let list = state.players.filter(p => p.status === state.activePoolTab);
+      if (effectiveRole && effectiveRole !== 'ALL' && state.activePoolTab !== 'sold') {
+        list = list.filter(p => p.role === effectiveRole);
+      } else if (effectiveRole && effectiveRole !== 'ALL' && state.activePoolTab === 'sold' && roleFilter !== 'ACTIVE') {
+        list = list.filter(p => p.role === effectiveRole);
+      }
+      if (q) {
+        list = list.filter(p =>
+          [p.name, p.village, p.role, p.battingOrder, p.phone]
+            .some(v => String(v || '').toLowerCase().includes(q))
+        );
+      }
+
+      if (!list.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+
+      empty.classList.add('hidden');
+      tbody.innerHTML = list.map(p => {
+        const team = p.soldTo ? getTeamById(p.soldTo) : null;
+        return `
+          <tr class="hover:bg-slate-800/40 transition-colors">
+            <td class="px-4 py-3 font-bold text-white whitespace-nowrap">${esc(p.name)}</td>
+            <td class="px-4 py-3 text-slate-300 whitespace-nowrap">${esc(p.village)}</td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-lg text-xs font-bold border ${roleBadgeClass(p.role)}">${esc(p.role)}</span>
+              <span class="text-xs text-slate-400 ml-1.5">${esc(p.battingOrder)}</span>
+            </td>
+            <td class="px-4 py-3 font-mono font-bold whitespace-nowrap ${p.status === 'sold' ? 'text-emerald-400' : 'text-amber-300'}">
+              ${p.status === 'sold' ? p.soldPrice : p.basePrice}
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              ${p.status === 'sold' && team
+                ? `<span class="font-bold text-xs px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700" style="color:${team.color}">${esc(team.name)}</span>`
+                : `<span class="text-xs font-bold text-slate-400 uppercase">${p.status}</span>`}
+            </td>
+            <td class="px-4 py-3 text-right whitespace-nowrap">
+              <button onclick="bringToStage('${esc(p.id)}')" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-xs font-bold text-slate-200 border border-slate-700 transition-all">
+                Bring to Stage
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // ==================== AUCTION ACTIONS ====================
+    function bringToStage(id) {
+      const p = getPlayerById(id);
+      if (!p) return;
+      state.currentPlayerId = p.id;
+      state.currentBid = p.status === 'sold' ? p.soldPrice : (p.basePrice || state.settings.defaultBasePrice);
+      state.selectedTeamId = p.status === 'sold' ? p.soldTo : null;
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function jumpToPlayer(id) {
+      if (id) bringToStage(id);
+    }
+
+    function getNavPool() {
+      const pool = state.players.filter(p =>
+        (p.status === 'available' || p.status === 'unsold') &&
+        (state.activeRolePool === 'ALL' || p.role === state.activeRolePool)
+      );
+      if (pool.length) return pool;
+      return state.activeRolePool === 'ALL' ? state.players : [];
+    }
+
+    function nextPlayer() {
+      const pool = getNavPool();
+      if (!pool.length) {
+        showToast(`${state.activeRolePool} पूल में कोई खिलाड़ी नहीं बचा है।`, 'info');
+        return;
+      }
+      const idx = pool.findIndex(p => p.id === state.currentPlayerId);
+      const next = pool[(idx + 1) % pool.length];
+      bringToStage(next.id);
+    }
+
+    function prevPlayer() {
+      const pool = getNavPool();
+      if (!pool.length) {
+        showToast(`${state.activeRolePool} पूल में कोई खिलाड़ी नहीं बचा है।`, 'info');
+        return;
+      }
+      const idx = pool.findIndex(p => p.id === state.currentPlayerId);
+      const prev = pool[(idx - 1 + pool.length) % pool.length];
+      bringToStage(prev.id);
+    }
+
+    function randomPlayer() {
+      const pool = getFilteredAvailablePool();
+      if (!pool.length) {
+        showToast(`${state.activeRolePool === 'ALL' ? 'सभी' : state.activeRolePool} पूल समाप्त हो गया है!`, 'info');
+        return;
+      }
+      const rand = pool[Math.floor(Math.random() * pool.length)];
+      bringToStage(rand.id);
+      showToast(`Random Player (${state.activeRolePool}): ${rand.name}`, 'info');
+    }
+
+    function incrementBid(amount) {
+      state.currentBid = (Number(state.currentBid) || 0) + amount;
+      renderStage();
+      renderTeamClaimButtons();
+      saveState();
+    }
+
+    function resetCurrentBid() {
+      const p = getPlayerById(state.currentPlayerId);
+      state.currentBid = p ? (p.basePrice || state.settings.defaultBasePrice) : state.settings.defaultBasePrice;
+      state.selectedTeamId = null;
+      renderStage();
+      renderTeamClaimButtons();
+      saveState();
+    }
+
+    function setCustomBid() {
+      const val = parseInt(document.getElementById('custom-bid-input').value, 10);
+      if (isNaN(val) || val < 0) {
+        showToast('कृपया सही बोली राशि डालें।', 'error');
+        return;
+      }
+      state.currentBid = val;
+      document.getElementById('custom-bid-input').value = '';
+      renderStage();
+      renderTeamClaimButtons();
+      saveState();
+    }
+
+    function selectTeamBid(teamId) {
+      const team = getTeamById(teamId);
+      if (!team) return;
+      const stats = getTeamStats(teamId);
+      if (stats.slotsLeft === 0) {
+        showToast(`${team.name} की स्क्वाड पूरी (${state.settings.maxSquad}/${state.settings.maxSquad}) हो चुकी है!`, 'error');
+        return;
+      }
+      if (stats.remaining < state.currentBid) {
+        showToast(`${team.name} के पास पर्याप्त पर्स (${stats.remaining}) नहीं है!`, 'error');
+        return;
+      }
+      state.selectedTeamId = teamId;
+      renderStage();
+      renderTeamClaimButtons();
+      saveState();
+    }
+
+    function sellCurrentPlayer() {
+      const player = getPlayerById(state.currentPlayerId);
+      if (!player) return;
+      if (player.status === 'sold') {
+        showToast(`${player.name} पहले ही बिक चुके हैं।`, 'error');
+        return;
+      }
+      if (!state.selectedTeamId) {
+        showToast('कृपया पहले बोली लगाने वाली टीम चुनें!', 'error');
+        return;
+      }
+      const team = getTeamById(state.selectedTeamId);
+      const stats = getTeamStats(team.id);
+      if (stats.slotsLeft === 0) {
+        showToast(`${team.name} की स्क्वाड लिमिट (${state.settings.maxSquad}) पूरी हो चुकी है!`, 'error');
+        return;
+      }
+      if (state.currentBid > stats.remaining) {
+        showToast(`${team.name} के पास पर्याप्त पर्स (${stats.remaining}) नहीं है!`, 'error');
+        return;
+      }
+
+      // Save history for Undo
+      state.history.push({
+        playerId: player.id,
+        prevStatus: player.status,
+        prevSoldTo: player.soldTo,
+        prevSoldPrice: player.soldPrice
+      });
+
+      player.status = 'sold';
+      player.soldTo = team.id;
+      player.soldPrice = state.currentBid;
+
+      // Show celebratory SOLD overlay
+      document.getElementById('sold-player-name').textContent = player.name;
+      document.getElementById('sold-player-meta').textContent = `${player.village} • ${player.role} • ${player.battingOrder}`;
+      document.getElementById('sold-team-name').textContent = team.name;
+      document.getElementById('sold-bid-amount').textContent = state.currentBid.toLocaleString('en-IN');
+      document.getElementById('sold-overlay').classList.remove('hidden');
+
+      renderAll();
+    }
+
+    function closeSoldOverlay() {
+      document.getElementById('sold-overlay').classList.add('hidden');
+      const nextAvail = getFilteredAvailablePool()[0];
+      if (nextAvail) {
+        bringToStage(nextAvail.id);
+      } else {
+        renderAll();
+      }
+    }
+
+    function markUnsold() {
+      const player = getPlayerById(state.currentPlayerId);
+      if (!player) return;
+      if (player.status === 'sold') {
+        showToast('बिके हुए खिलाड़ी को Unsold करने के लिए पहले Undo करें।', 'error');
+        return;
+      }
+      player.status = 'unsold';
+      player.soldTo = null;
+      player.soldPrice = 0;
+      state.selectedTeamId = null;
+      showToast(`${player.name} को UNSOLD पूल में भेजा गया।`, 'info');
+      const nextAvail = getFilteredAvailablePool()[0];
+      if (nextAvail) {
+        bringToStage(nextAvail.id);
+      } else {
+        renderAll();
+      }
+    }
+
+    function undoLastSale() {
+      if (!state.history.length) {
+        showToast('Undo करने के लिए कोई हाल की बिक्री नहीं है।', 'info');
+        return;
+      }
+      const last = state.history.pop();
+      const player = getPlayerById(last.playerId);
+      if (player) {
+        player.status = last.prevStatus || 'available';
+        player.soldTo = last.prevSoldTo || null;
+        player.soldPrice = last.prevSoldPrice || 0;
+        state.currentPlayerId = player.id;
+        state.currentBid = player.basePrice || state.settings.defaultBasePrice;
+        state.selectedTeamId = null;
+        showToast(`Undo सफल: ${player.name} की बिक्री वापस ले ली गई और पर्स रिफंड हुआ।`, 'success');
+      }
+      renderAll();
+    }
+
+    // ==================== MODALS & SETTINGS ====================
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    function openAddPlayerModal() {
+      document.getElementById('add-base').value = state.settings.defaultBasePrice;
+      openModal('modal-add-player');
+    }
+
+    function submitAddPlayer(e) {
+      e.preventDefault();
+      const newP = {
+        id: 'P' + Date.now().toString().slice(-6),
+        name: document.getElementById('add-name').value.trim(),
+        village: document.getElementById('add-village').value.trim(),
+        phone: document.getElementById('add-phone').value.trim(),
+        role: document.getElementById('add-role').value,
+        battingOrder: document.getElementById('add-batting').value,
+        basePrice: parseInt(document.getElementById('add-base').value, 10) || state.settings.defaultBasePrice,
+        status: 'available',
+        soldTo: null,
+        soldPrice: 0
+      };
+      state.players.push(newP);
+      closeModal('modal-add-player');
+      e.target.reset();
+      showToast(`${newP.name} को Available Pool में जोड़ा गया!`, 'success');
+      bringToStage(newP.id);
+    }
+
+    function openSettingsModal() {
+      document.getElementById('set-purse').value = state.settings.startingPurse;
+      document.getElementById('set-squad').value = state.settings.maxSquad;
+      document.getElementById('set-base').value = state.settings.defaultBasePrice;
+      document.getElementById('settings-team-inputs').innerHTML = state.teams.map((t, i) => `
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full shrink-0" style="background:${t.color}"></span>
+          <input type="text" data-team-idx="${i}" value="${esc(t.name)}" required
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-500 focus:outline-none" />
+        </div>
+      `).join('');
+      openModal('modal-settings');
+    }
+
+    function saveSettings(e) {
+      e.preventDefault();
+      state.settings.startingPurse = parseInt(document.getElementById('set-purse').value, 10) || 4000;
+      state.settings.maxSquad = parseInt(document.getElementById('set-squad').value, 10) || 12;
+      state.settings.defaultBasePrice = parseInt(document.getElementById('set-base').value, 10) || 200;
+      document.querySelectorAll('[data-team-idx]').forEach(inp => {
+        const idx = parseInt(inp.getAttribute('data-team-idx'), 10);
+        if (state.teams[idx]) state.teams[idx].name = inp.value.trim() || state.teams[idx].name;
+      });
+      closeModal('modal-settings');
+      renderAll();
+      showToast('Settings सेव हो गईं!', 'success');
+    }
+
+    function openTeamSquadModal(teamId) {
+      const team = getTeamById(teamId);
+      if (!team) return;
+      const stats = getTeamStats(teamId);
+      document.getElementById('squad-modal-title').textContent = team.name;
+      document.getElementById('squad-modal-title').style.color = team.color;
+      document.getElementById('squad-modal-meta').textContent = `Players: ${stats.count}/${state.settings.maxSquad} • Spent: ${stats.spent} • Remaining Purse: ${stats.remaining}`;
+      const body = document.getElementById('squad-modal-body');
+      if (!stats.bought.length) {
+        body.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">इस टीम ने अभी कोई खिलाड़ी नहीं खरीदा है।</td></tr>`;
+      } else {
+        body.innerHTML = stats.bought.map(p => `
+          <tr>
+            <td class="px-3 py-2.5 font-bold text-white">${esc(p.name)} <span class="text-xs text-slate-400 font-normal">(${esc(p.village)})</span></td>
+            <td class="px-3 py-2.5 text-xs text-slate-300">${esc(p.role)}</td>
+            <td class="px-3 py-2.5 text-xs text-slate-300">${esc(p.battingOrder)}</td>
+            <td class="px-3 py-2.5 text-xs font-mono text-slate-400">${esc(p.phone || '-')}</td>
+            <td class="px-3 py-2.5 text-right font-mono font-bold text-emerald-400">${p.soldPrice}</td>
+          </tr>
+        `).join('');
+      }
+      openModal('modal-team-squad');
+    }
+
+    function openResetModal() { openModal('modal-reset'); }
+    function confirmResetDemo() {
+      localStorage.removeItem(STORAGE_KEY);
+      state = {
+        settings: { ...DEFAULT_SETTINGS },
+        teams: JSON.parse(JSON.stringify(DEFAULT_TEAMS)),
+        players: JSON.parse(JSON.stringify(DEFAULT_PLAYERS)),
+        history: [],
+        currentPlayerId: 'P1',
+        currentBid: 200,
+        selectedTeamId: null,
+        activePoolTab: 'available',
+        activeRolePool: 'ALL'
+      };
+      closeModal('modal-reset');
+      renderAll();
+      showToast('डेमो डेटा रीसेट हो गया!', 'success');
+    }
+
+    // ==================== CSV IMPORT & EXPORT ====================
+    function parseCSVLine(line) {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          inQuotes = !inQuotes;
+        } else if (ch === ',' && !inQuotes) {
+          result.push(current.trim());
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      result.push(current.trim());
+      return result;
+    }
+
+    function handleCSVImport(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const text = e.target.result;
+          const lines = text.split(/\r?\n/).filter(l => l.trim());
+          if (lines.length < 2) {
+            showToast('CSV फ़ाइल में कोई डेटा नहीं मिला।', 'error');
+            return;
+          }
+          const headers = parseCSVLine(lines[0]).map(h => h.toLowerCase());
+          const idxName = headers.indexOf('name');
+          const idxPhone = headers.indexOf('phone');
+          const idxVillage = headers.indexOf('village');
+          const idxRole = headers.indexOf('role');
+          const idxOrder = headers.indexOf('battingorder');
+          const idxStatus = headers.indexOf('status');
+
+          if (idxName === -1) {
+            showToast('CSV में "name" कॉलम होना ज़रूरी है।', 'error');
+            return;
+          }
+
+          let imported = 0;
+          for (let i = 1; i < lines.length; i++) {
+            const cols = parseCSVLine(lines[i]);
+            const name = cols[idxName] || '';
+            if (!name) continue;
+            const statusVal = idxStatus >= 0 ? (cols[idxStatus] || '').toLowerCase() : 'approved';
+            if (idxStatus >= 0 && statusVal && statusVal !== 'approved' && statusVal !== 'paid') continue;
+
+            state.players.push({
+              id: 'IMP' + Date.now().toString().slice(-4) + i,
+              name,
+              phone: idxPhone >= 0 ? cols[idxPhone] || '' : '',
+              village: idxVillage >= 0 ? cols[idxVillage] || 'Rewasi' : 'Rewasi',
+              role: idxRole >= 0 ? cols[idxRole] || 'All-rounder' : 'All-rounder',
+              battingOrder: idxOrder >= 0 ? cols[idxOrder] || 'Middle Order (5-6)' : 'Middle Order (5-6)',
+              basePrice: state.settings.defaultBasePrice,
+              status: 'available',
+              soldTo: null,
+              soldPrice: 0
+            });
+            imported++;
+          }
+          if (imported > 0) {
+            renderAll();
+            showToast(`${imported} खिलाड़ी CSV से सफलतापूर्वक इम्पोर्ट हो गए!`, 'success');
+          } else {
+            showToast('कोई Approved खिलाड़ी इम्पोर्ट नहीं हुआ।', 'info');
+          }
+        } catch (err) {
+          showToast('CSV पढ़ने में एरर आया।', 'error');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function exportSoldCSV() {
+      const sold = state.players.filter(p => p.status === 'sold');
+      if (!sold.length) {
+        showToast('एक्सपोर्ट करने के लिए अभी कोई Sold खिलाड़ी नहीं है।', 'info');
+        return;
+      }
+      const header = ['Team', 'Player Name', 'Village', 'Role', 'Batting Order', 'Phone', 'Sold Price'];
+      const rows = sold.map(p => {
+        const team = getTeamById(p.soldTo);
+        return [
+          team ? team.name : '',
+          p.name,
+          p.village,
+          p.role,
+          p.battingOrder,
+          p.phone || '',
+          p.soldPrice
+        ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
+      });
+      const csv = [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'RCL_Sold_Players_List.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Sold Players CSV डाउनलोड हो गई!', 'success');
+    }
+
+    // ==================== BOOTSTRAP ====================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
